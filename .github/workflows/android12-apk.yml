@@ -1,0 +1,77 @@
+# Test APK with the Android 12 Vulkan loader change (vka_dev.c): built on a GitHub Linux runner, as peanuts/scripts/ondevice-stage.sh documents for Linux.
+# Installs beside the Peanuts Native app (dev.nxnative.android.atwelve, its own data), debug-signed, one game: Pokémon Legends: Z-A (0100F43008C44000).
+name: android12-apk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android12]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android12-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NDK_VERSION: 28.2.13676358
+  GAMES: 0100F43008C44000
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/swift /usr/local/lib/node_modules /opt/ghc /usr/local/.ghcup /usr/local/share/boost || true
+          df -h /
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Host tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q zsh ninja-build
+      - name: Android SDK pieces (NDK, CMake, platform)
+        run: |
+          SM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          yes | $SM --licenses > /dev/null || true
+          $SM --install "ndk;$NDK_VERSION" "cmake;3.22.1" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> $GITHUB_ENV
+          echo "sdk.dir=$ANDROID_HOME" > android/app/local.properties
+      - name: On-device packer stage (python, tools, zbic, pack worker)
+        run: |
+          export MSBuildEnableWorkloadResolver=false
+          zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/ondev" all
+          echo "NX_PACK_STAGE=$RUNNER_TEMP/ondev/stage" >> $GITHUB_ENV
+      - name: Show the stage build logs on failure
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/ondev/xlate.log "$RUNNER_TEMP"/ondev/spvtools.log "$RUNNER_TEMP"/ondev/build/capstone.log; do
+            [ -f "$f" ] && { echo "::group::$f"; tail -80 "$f"; echo "::endgroup::"; }
+          done; true
+      - name: APK
+        working-directory: android/app
+        run: |
+          ./gradlew --no-daemon --stacktrace -PnxApp=peanuts -PnxAppId=atwelve "-PnxLabel=Peanuts A12" -PnxGames=$GAMES apk
+          ls -la out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peanuts-android12-apk
+          path: android/app/out/*.apk
+          if-no-files-found: error
+          retention-days: 30
