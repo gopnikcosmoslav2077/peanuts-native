@@ -67,7 +67,13 @@ jobs:
       - name: APK
         working-directory: android/app
         run: |
-          ./gradlew --no-daemon --stacktrace -PnxApp=peanuts -PnxAppId=atwelve "-PnxLabel=Peanuts A12" -PnxGames=$GAMES apk
+          # Maven Central answers shared runners with 429 at times: retry with growing pauses (what was fetched stays in Gradle's cache between tries)
+          ARGS=(-PnxApp=peanuts -PnxAppId=atwelve "-PnxLabel=Peanuts A12" -PnxGames=$GAMES)
+          for i in 1 2 3 4; do
+            ./gradlew --no-daemon "${ARGS[@]}" apk > build-$i.log 2>&1 && { tail -30 build-$i.log; break; }
+            if [ $i = 4 ] || ! grep -q "status code 429" build-$i.log; then grep -A25 "What went wrong" build-$i.log | head -60; tail -40 build-$i.log; exit 1; fi
+            echo "attempt $i: Maven Central rate limit (429); waiting $((i * 90)) s"; sleep $((i * 90))
+          done
           ls -la out/
       - uses: actions/upload-artifact@v4
         with:
