@@ -1,5 +1,6 @@
 # Test APK with the Android 12 Vulkan loader change (vka_dev.c): built on a GitHub Linux runner, as peanuts/scripts/ondevice-stage.sh documents for Linux.
-# Installs beside the Peanuts Native app (dev.nxnative.android.atwelve, its own data), debug-signed, one game: Pokémon Legends: Z-A (0100F43008C44000).
+# Installs beside the Peanuts Native app (dev.nxnative.android.atwelveall, its own data) with every game of gradle.properties' nxGames. Signed with a fixed
+# test-only debug key (.github/android12-test-debug.keystore, password "android", the SDK's debug convention), so each new test build installs over the last.
 name: android12-apk
 
 on:
@@ -20,7 +21,9 @@ defaults:
 
 env:
   NDK_VERSION: 28.2.13676358
-  GAMES: 0100F43008C44000
+  APP_ID: atwelveall
+  APP_LABEL: Peanuts A12 All
+  RELEASE_TAG: android12-all
 
 jobs:
   apk:
@@ -53,6 +56,7 @@ jobs:
           $SM --install "ndk;$NDK_VERSION" "cmake;3.22.1" "platforms;android-36" "build-tools;36.0.0" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> $GITHUB_ENV
           echo "sdk.dir=$ANDROID_HOME" > android/app/local.properties
+          mkdir -p ~/.android && cp .github/android12-test-debug.keystore ~/.android/debug.keystore   # the same test key every build
       - name: On-device packer stage (python, tools, zbic, pack worker)
         run: |
           export MSBuildEnableWorkloadResolver=false
@@ -68,7 +72,7 @@ jobs:
         working-directory: android/app
         run: |
           # Maven Central answers shared runners with 429 at times: retry with growing pauses (what was fetched stays in Gradle's cache between tries)
-          ARGS=(-PnxApp=peanuts -PnxAppId=atwelve "-PnxLabel=Peanuts A12" -PnxGames=$GAMES)
+          ARGS=(-PnxApp=peanuts -PnxAppId=$APP_ID "-PnxLabel=$APP_LABEL")   # every game (gradle.properties nxGames)
           for i in 1 2 3 4; do
             ./gradlew --no-daemon "${ARGS[@]}" apk > build-$i.log 2>&1 && { tail -30 build-$i.log; break; }
             if [ $i = 4 ] || ! grep -q "status code 429" build-$i.log; then grep -A25 "What went wrong" build-$i.log | head -60; tail -40 build-$i.log; exit 1; fi
@@ -85,8 +89,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/out/nxnative-android-peanuts.apk peanuts-a12-test.apk
-          gh release delete android12-test --yes --cleanup-tag -R "$GITHUB_REPOSITORY" 2>/dev/null || true
-          gh release create android12-test peanuts-a12-test.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Android 12 test build (Peanuts A12)" \
-            --notes "Test build of the android12 branch ($GITHUB_SHA): Vulkan replay through Android 12's 1.1 loader. Installs beside Peanuts Native as dev.nxnative.android.atwelve (its own data), debug-signed, one game: 0100F43008C44000. Not tested on a device yet."
+          cp android/app/out/nxnative-android-peanuts.apk peanuts-a12-all.apk
+          gh release delete $RELEASE_TAG --yes --cleanup-tag -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create $RELEASE_TAG peanuts-a12-all.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Android 12 test build, every game (Peanuts A12 All)" \
+            --notes "Test build of the android12 branch ($GITHUB_SHA): Vulkan replay through Android 12's 1.1 loader. Installs beside Peanuts Native as dev.nxnative.android.$APP_ID (its own data), every game the app supports, signed with the branch's fixed test key (later test builds install over it). Tested on an Android 12 Adreno 650 with Pokémon Legends: Z-A only."
