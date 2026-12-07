@@ -8,7 +8,7 @@ on:
     branches: [android12]
 
 permissions:
-  contents: read
+  contents: write   # the test release with the APK (last step)
 
 concurrency:
   group: android12-apk-${{ github.ref }}
@@ -81,3 +81,12 @@ jobs:
           path: android/app/out/*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Test release (a plain download link for the phone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/out/nxnative-android-peanuts.apk peanuts-a12-test.apk
+          gh release delete android12-test --yes --cleanup-tag -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create android12-test peanuts-a12-test.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Android 12 test build (Peanuts A12)" \
+            --notes "Test build of the android12 branch ($GITHUB_SHA): Vulkan replay through Android 12's 1.1 loader. Installs beside Peanuts Native as dev.nxnative.android.atwelve (its own data), debug-signed, one game: 0100F43008C44000. Not tested on a device yet."
