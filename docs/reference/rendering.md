@@ -12,6 +12,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Check:** on Odin 3, Adreno 830, Android 15 (2026-11-11), the same unmodified 891.14 driver changes from Vulkan 1.3.284 / `0x80320048` (silent system fallback) to Vulkan 1.3.351 / `0x8037b00e`; the missing-symbol error disappears. `test_android_binder_compat.py` checks both an absent annotation and forwarding all arguments, resolving the function once. This fixes loading only: neither driver advertises `VK_EXT_mesh_shader` on this device, so it does not restore missing mesh geometry.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md). Related earlier stub: [Forgejo PR 32](https://git.eden-emu.dev/moceure/BananaNative/pulls/32). API contract: [Android NDK Binder](https://developer.android.com/ndk/reference/group/ndk-binder#aibinder_class_settransactioncodetofunctionnamemap).
 
+### Android 12's Vulkan loader stops the replay before the driver is asked
+
+- **Symptom:** on Android 12 (SDK 31) the game runs with audio and a black screen, even with a Vulkan 1.3 custom driver: readiness lists "Vulkan loader" as missing and the log has `[RED] vk: Vulkan instance 1.1: the replay needs 1.3`, then pools "not in placed memory", occlusion queries with "no device" and 0 draws a frame.
+- **Cause:** Android 12's `libvulkan.so` answers `vkEnumerateInstanceVersion` with 1.1 itself, without the driver. libadrenotools loads that same system loader and only redirects its driver load, so a custom driver cannot change the answer. `vka_dev.c` stopped on the instance version before the driver's own version was read.
+- **Fix:** `vka_dev.c` accepts a 1.1 loader and still asks for apiVersion 1.3 (an application may name a higher version since Vulkan 1.1); the device check on `V.props.apiVersion` decides. With a 1.1 loader it enables the extensions the replay's 1.2 / 1.3 commands were promoted from and loads any command still NULL by its KHR / EXT name, logging the ones still missing. The readiness probe (`vka_readiness.c`) asks the same way, and its "Vulkan loader" row needs 1.1; the "Android 13 or newer" row is unchanged.
+- **Check:** Xiaomi Mi 10T (M2007J3SG), Adreno 650, Android 12, TurnipZ 0.3.0 (Mesa 27.0.0-devel, Vulkan 1.3.363), 2026-12-07: `Android 12 loader: every 1.2 / 1.3 command found (0 by their extension names)` (the loader passed 1.3 on), 20,227 frames over 13+ minutes with two background / resume cycles, no crash, mostly 24–30 fps of the 30 fps cap. Turnip only. The driver lists no `VK_EXT_map_memory_placed`, yet the placed-map probe worked (133 placed segments). `ReadinessJvmTest` covers the loader row at 1.1 and 1.0.
+- **Found on:** [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md) 2.0.2; issue #534.
+
 ## Textures and formats
 
 ### Rotating texture pools select the wrong image

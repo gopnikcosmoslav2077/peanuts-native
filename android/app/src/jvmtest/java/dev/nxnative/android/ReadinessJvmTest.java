@@ -94,7 +94,12 @@ public final class ReadinessJvmTest {
         // The driver answered and failed: one failure
         l = Readiness.evaluate(Readiness.merge("error=vkCreateInstance returned -9\nvk.instance=1.3.0\n", 15, 36), game);
         check(find(l, "GPU features").status == Readiness.Status.FAIL && find(l, "GPU features").message.contains("vkCreateInstance returned -9")
-                && find(l, "Vulkan 1.3 loader").status == Readiness.Status.PASS && Readiness.of(l, Readiness.Status.FAIL).size() == 1, "an error line: " + l);
+                && find(l, "Vulkan loader").status == Readiness.Status.PASS && Readiness.of(l, Readiness.Status.FAIL).size() == 1, "an error line: " + l);
+        // Android 12: a 1.1 loader in front of a 1.3 driver passes the loader row; the driver row still needs 1.3, and a 1.0 loader still fails
+        l = Readiness.evaluate(Readiness.merge(all.replace("vk.instance=1.4.0", "vk.instance=1.1.0"), 15, 36), game);
+        check(find(l, "Vulkan loader").status == Readiness.Status.PASS, "a 1.1 loader with a 1.3 driver: " + l);
+        l = Readiness.evaluate(Readiness.merge(all.replace("vk.instance=1.4.0", "vk.instance=1.0.0"), 15, 36), game);
+        check(find(l, "Vulkan loader").status == Readiness.Status.FAIL, "a 1.0 loader: " + l);
 
         // Status and the driver's environment
         check(Readiness.status("playable") == null && Readiness.status("") == null && Readiness.status("bring-up").status == Readiness.Status.WARNING, "status");
